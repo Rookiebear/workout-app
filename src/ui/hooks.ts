@@ -82,3 +82,35 @@ export function useToast(): string | undefined {
   }, [])
   return msg
 }
+
+/**
+ * 画面を点けたままにする（Screen Wake Lock API）。休憩タイマーの音がロックで止まらないように。
+ * タブを離れると解除されるので、戻ったら取り直す。未対応の端末では何もしない
+ */
+export function useWakeLock(active: boolean) {
+  useEffect(() => {
+    const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }
+    if (!active || !nav.wakeLock) return
+    let lock: { release: () => Promise<void> } | undefined
+    let stopped = false
+    const acquire = async () => {
+      if (document.visibilityState !== 'visible' || stopped) return
+      try {
+        lock = await nav.wakeLock!.request('screen')
+        if (stopped) lock.release().catch(() => undefined)
+      } catch {
+        // 省電力モードなどで断られることがある。そのときは何もしない
+      }
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') acquire()
+    }
+    acquire()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      stopped = true
+      document.removeEventListener('visibilitychange', onVisible)
+      lock?.release().catch(() => undefined)
+    }
+  }, [active])
+}

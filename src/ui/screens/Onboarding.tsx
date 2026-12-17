@@ -1,17 +1,29 @@
-import { useState } from 'preact/hooks'
+import { useMemo, useState } from 'preact/hooks'
 import { DEFAULT_DAY_BUDGET, DEFAULT_DUMBBELL_MAX, EQUIPMENT, INCREMENT, MODE_LABEL, MODE_POLICY, SPLIT_SUMMARY, dumbbellRange } from '../../config/defaults'
 import { regeneratePlan, updateSettings } from '../../db/db'
 import { isMachine } from '../../logic/availability'
+import { generatePlan, volumeWarnings } from '../../logic/generator'
 import type { Mode, Settings } from '../../logic/types'
 import { Segmented, Stepper, Switch } from '../components'
 import { go, todayISO, useData } from '../hooks'
-import { WeekdayPicker } from './shared'
+import { VolumeOutlook, WeekdayPicker } from './shared'
 
 export function Onboarding() {
   const { settings, exercises } = useData()
   const [draft, setDraft] = useState<Settings>(settings)
   const [dbMax, setDbMax] = useState(Math.max(...settings.dumbbellWeights, DEFAULT_DUMBBELL_MAX))
   const [budget, setBudget] = useState(DEFAULT_DAY_BUDGET)
+  // 下書きの設定でメニューを試しに作り、週セット数の見通しを出す
+  const outlook = useMemo(() => {
+    if (draft.weekdays.length === 0) return undefined
+    const trial: Settings = {
+      ...draft,
+      dayBudgets: Object.fromEntries(draft.weekdays.map((d) => [d, budget])),
+      dumbbellWeights: dumbbellRange(INCREMENT.dumbbellStep, dbMax),
+    }
+    const plan = generatePlan({ exercises, settings: trial, today: todayISO() })
+    return volumeWarnings(plan, new Map(exercises.map((e) => [e.id, e])), trial)
+  }, [draft, budget, dbMax, exercises])
   const set = (patch: Partial<Settings>) => setDraft((d) => ({ ...d, ...patch }))
   const machines = exercises.filter(isMachine)
 
@@ -55,6 +67,7 @@ export function Onboarding() {
         <h2>1回の持ち時間</h2>
         <Stepper label="1回の持ち時間" unit="分" value={budget} step={5} min={15} onChange={setBudget} />
         <p class="meta">ウォームアップ込み。この時間に収まるようにメニューを組みます。曜日ごとの変更は設定から</p>
+        {outlook && <VolumeOutlook warnings={outlook} min={draft.modeParams[draft.mode].weeklySets.min} />}
       </section>
 
       <section class="section stack-8">

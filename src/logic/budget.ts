@@ -1,22 +1,39 @@
 // 持ち時間による削減と、削った分の週内への振り替え
 import { BUDGET, TIME } from '../config/defaults'
 import { primaryMuscles } from './availability'
+import { cleanPairs, pairSupersets } from './superset'
 import type { Exercise, Muscle, PlanItem } from './types'
 
-/** ウォームアップ8分＋各セット（作業40秒＋休憩）＋種目切替2分。準備セットの休憩は60秒 */
+const single = (it: PlanItem) =>
+  TIME.switchMin * 60 + it.sets * (TIME.workSec + it.restSec) + it.warmupSets * (TIME.workSec + TIME.warmupSetRestSec)
+
+/**
+ * ウォームアップ8分＋各セット（作業40秒＋休憩）＋種目切替2分。準備セットの休憩は60秒。
+ * スーパーセットは「2×種目切替 + 共通ラウンド数×(作業A+作業B+大きい方の休憩) + 余りセット×(作業+休憩)」
+ */
 export function estimateSeconds(items: PlanItem[]): number {
   if (items.length === 0) return 0
-  return (
-    TIME.warmupMin * 60 +
-    items.reduce(
-      (sum, it) =>
-        sum +
-        TIME.switchMin * 60 +
-        it.sets * (TIME.workSec + it.restSec) +
-        it.warmupSets * (TIME.workSec + TIME.warmupSetRestSec),
-      0,
-    )
-  )
+  let sec = TIME.warmupMin * 60
+  const counted = new Set<string>()
+  for (const it of items) {
+    if (counted.has(it.exerciseId)) continue
+    counted.add(it.exerciseId)
+    const partner = it.supersetWith ? items.find((p) => p.exerciseId === it.supersetWith && p.supersetWith === it.exerciseId) : undefined
+    if (!partner || counted.has(partner.exerciseId)) {
+      sec += single(it)
+      continue
+    }
+    counted.add(partner.exerciseId)
+    const rounds = Math.min(it.sets, partner.sets)
+    const longer = it.sets > partner.sets ? it : partner
+    const extra = Math.abs(it.sets - partner.sets)
+    sec +=
+      2 * TIME.switchMin * 60 +
+      rounds * (2 * TIME.workSec + Math.max(it.restSec, partner.restSec)) +
+      extra * (TIME.workSec + longer.restSec) +
+      (it.warmupSets + partner.warmupSets) * (TIME.workSec + TIME.warmupSetRestSec)
+  }
+  return sec
 }
 
 export interface Cut {
@@ -45,9 +62,18 @@ const isIso = (exMap: Map<string, Exercise>, it: PlanItem) => exMap.get(it.exerc
  *   4. 2種目目以降の準備セット  5. 後ろの多関節種目（最初の種目は残す）
  * どの段階でも後ろの種目から削るので、最初のメイン種目は最後まで残る。
  */
-export function trimToBudget(items: PlanItem[], budgetMin: number, exMap: Map<string, Exercise>): TrimResult {
+export function trimToBudget(
+  items: PlanItem[],
+  budgetMin: number,
+  exMap: Map<string, Exercise>,
+  opts: { supersets?: boolean } = {},
+): TrimResult {
   const limit = budgetMin * 60
   let list = items.map((it) => ({ ...it }))
+  // 種目を外したら、相手を失ったペアを解除し、組めるものは組み直す
+  const repair = () => {
+    list = opts.supersets ? pairSupersets(list, exMap) : cleanPairs(list)
+  }
   const cuts = new Map<string, Cut>()
   const fits = () => estimateSeconds(list) <= limit
   const cutSet = (it: PlanItem) => {
@@ -96,6 +122,7 @@ export function trimToBudget(items: PlanItem[], budgetMin: number, exMap: Map<st
     c.removed = true
     cuts.set(it.exerciseId, c)
     list = list.filter((_, k) => k !== pick)
+    repair()
   }
 
   shaveSets((it) => !isIso(exMap, it))
@@ -123,6 +150,7 @@ export function trimToBudget(items: PlanItem[], budgetMin: number, exMap: Map<st
     c.removed = true
     cuts.set(it.exerciseId, c)
     list = list.slice(0, -1)
+    repair()
   }
 
   return { items: list, cuts: [...cuts.values()], over: !fits() }
@@ -186,7 +214,8 @@ export function redistribute(days: BudgetDay[], cutsByDay: Cut[][], exMap: Map<s
         }
         if (left < BUDGET.minSets) continue
         for (let add = left; add >= BUDGET.minSets; add--) {
-          const item = { ...cut.item, sets: add }
+          const { supersetWith: _pair, ...template } = cut.item
+          const item: PlanItem = { ...template, sets: add }
           day.items.push(item)
           if (slack(to) >= 0) {
             left -= add

@@ -319,6 +319,7 @@ export function defaultSettings(): Settings {
     initialRecords: {},
     includeAbs: false,
     dayBudgets: {},
+    useSupersets: true,
   }
 }
 

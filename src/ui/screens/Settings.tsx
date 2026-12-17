@@ -16,12 +16,13 @@ import {
 import { MEDIA_MAX_BYTES, db, exportAll, importAll, regeneratePlan, removeUserMedia, saveUserMedia, updateSettings } from '../../db/db'
 import { isActiveExclusion, isMachine, unavailableReason } from '../../logic/availability'
 import { backupFileName, BackupError, parseBackup } from '../../logic/backup'
+import { volumeWarnings } from '../../logic/generator'
 import type { EquipmentId, Exclusion, Exercise, Joint, Mode, ModeParams, Muscle, Pattern, Settings } from '../../logic/types'
 import { ICON, Segmented, Stepper, Switch } from '../components'
 import { Motion } from '../Motion'
 import { back, go, todayISO, toast, useData, useLive } from '../hooks'
 import { exerciseMeta, formatShortDate } from '../workout'
-import { WeekdayPicker } from './shared'
+import { VolumeOutlook, WeekdayPicker } from './shared'
 
 const MODES: Mode[] = ['hypertrophy', 'strength', 'cut']
 
@@ -48,7 +49,7 @@ function SubPage(props: { title: string; fallback?: string; children: preact.Com
 }
 
 export function SettingsScreen() {
-  const { settings, exercises } = useData()
+  const { settings, exercises, plan, exMap } = useData()
   const file = useRef<HTMLInputElement>(null)
   const [dbText, setDbText] = useState(settings.dumbbellWeights.join(', '))
   const today = todayISO()
@@ -133,10 +134,25 @@ export function SettingsScreen() {
               </div>
             </div>
           ))}
+          <div class="field-row">
+            <span>
+              単関節種目をスーパーセットにする
+              <span class="meta" style={{ display: 'block' }}>2種目を交互に行い、休憩をまとめて時間を縮めます</span>
+            </span>
+            <Switch
+              label="単関節種目をスーパーセットにする"
+              checked={settings.useSupersets !== false}
+              onChange={(useSupersets) => updateAndRegenerate({ useSupersets })}
+            />
+          </div>
         </div>
-        <p class="meta" style={{ marginTop: '8px' }}>
-          超える日は、単関節種目のセット → 単関節種目 → 多関節種目のセットの順に削り、削った分は余裕のある日に回します
-        </p>
+        <div class="stack-8" style={{ marginTop: '8px' }}>
+          {plan && <VolumeOutlook warnings={volumeWarnings(plan, exMap, settings)} min={settings.modeParams[plan.mode].weeklySets.min} />}
+          <p class="meta">
+            超える日は、単関節種目のセット → 単関節種目 → 多関節種目のセットの順に削り、削った分は余裕のある日に回します。
+            単関節種目の休憩（初期値90秒）は「回数・セット・休憩の数値」で短くできます
+          </p>
+        </div>
       </section>
 
       <section class="section">
