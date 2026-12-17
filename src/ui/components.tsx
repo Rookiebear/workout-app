@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Minus, Plus } from 'lucide-preact'
+import type { Media } from '../logic/media'
 import { platesPerSide, formatKg, r2 } from '../logic/weights'
 
 export const ICON = { size: 18, strokeWidth: 1.5 } as const
@@ -152,5 +153,30 @@ export function Check(props: { on: boolean }) {
         </svg>
       )}
     </span>
+  )
+}
+
+/** 種目の動き。2枚の画像は交互に切り替えてGIFのように見せる */
+export function ExerciseMedia(props: { media: Media; name: string }) {
+  const [frame, setFrame] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const frames = props.media.kind === 'frames' ? props.media.urls : [props.media.url]
+  useEffect(() => {
+    setFailed(false)
+    setFrame(0)
+    if (frames.length < 2) return
+    const id = setInterval(() => setFrame((f) => (f + 1) % frames.length), 1000)
+    return () => clearInterval(id)
+  }, [frames.join('|')])
+  if (failed) return <p class="meta">画像を読み込めませんでした。電波のある場所で一度開くと、次からはオフラインでも見られます</p>
+  return (
+    <figure class="media">
+      <div class="media-frame">
+        {frames.map((url, i) => (
+          <img src={url} alt={`${props.name}の動き${frames.length > 1 ? `（${i === 0 ? '開始' : '終了'}）` : ''}`} loading="lazy" class={i === frame ? 'on' : ''} onError={() => setFailed(true)} />
+        ))}
+      </div>
+      {props.media.kind === 'frames' && <figcaption class="mono muted">{props.media.credit}</figcaption>}
+    </figure>
   )
 }

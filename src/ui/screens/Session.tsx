@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { RIR_CHOICES, TIME } from '../../config/defaults'
 import { db, savePlan } from '../../db/db'
 import { activePains, adjustRir, painAction } from '../../logic/adjust'
+import { mediaFor } from '../../logic/media'
 import { nextAfterRecord } from '../../logic/superset'
 import { swapCandidates, makeItem } from '../../logic/generator'
 import { STALLED_TEXT, suggestionText, working } from '../../logic/progression'
 import type { Adjust, Exercise, Pain, Session, SessionEntry, SetRecord } from '../../logic/types'
 import { formatKg, isFixedLoad, roundWeight, stepDown, stepUp, type WeightRule } from '../../logic/weights'
-import { Check, ICON, PlateStack, RepLadder, Sheet, Stepper } from '../components'
+import { Check, ExerciseMedia, ICON, PlateStack, RepLadder, Sheet, Stepper } from '../components'
 import { go, toast, useData, useNow, useWakeLock } from '../hooks'
 import { cancelChime, chimeNow, isChimeScheduled, scheduleChime, unlockAudio } from '../sound'
 import { adjustLabel, entryForExercise, replaceEntry, formatReps, formatSets, formatShortDate, isSmith, prescribe, weightUnit, type Prescription } from '../workout'
@@ -219,9 +220,11 @@ function EntryView(props: {
   const p = useMemo(() => prescribe(data, entry, session.id), [data, entry.exerciseId, entry.repMin, entry.repMax, entry.plannedSets])
   const [editing, setEditing] = useState<number | undefined>()
   const [draft, setDraft] = useState<SetRecord | undefined>()
+  const [showMedia, setShowMedia] = useState(false)
   if (!p) return <p class="empty">種目が見つかりません</p>
   const { ex, rule, suggestion: s, history } = p
   const rows = plannedRows(entry, p)
+  const media = mediaFor(ex)
   const done = entry.sets.length
   const allDone = done >= rows.length
   const last = history[0]
@@ -292,6 +295,15 @@ function EntryView(props: {
           </button>
         </div>
       </div>
+
+      {media && (
+        <div style={{ marginTop: '12px' }}>
+          <button class="btn quiet small" style={{ marginLeft: '-12px' }} aria-expanded={showMedia} onClick={() => setShowMedia(!showMedia)}>
+            {showMedia ? '動きを閉じる' : '動きを見る'}
+          </button>
+          {showMedia && <ExerciseMedia media={media} name={ex.name} />}
+        </div>
+      )}
 
       <section class="lift" style={{ marginTop: '16px' }}>
         <div class="between">

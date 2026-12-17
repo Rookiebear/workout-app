@@ -17,8 +17,9 @@ import { db, exportAll, importAll, regeneratePlan, updateSettings } from '../../
 import { isActiveExclusion, isMachine, unavailableReason } from '../../logic/availability'
 import { backupFileName, BackupError, parseBackup } from '../../logic/backup'
 import { volumeWarnings } from '../../logic/generator'
+import { allMediaUrls, isHttpUrl, MEDIA_CACHE, mediaFor } from '../../logic/media'
 import type { EquipmentId, Exclusion, Exercise, Joint, Mode, ModeParams, Muscle, Pattern, Settings } from '../../logic/types'
-import { ICON, Segmented, Stepper, Switch } from '../components'
+import { ExerciseMedia, ICON, Segmented, Stepper, Switch } from '../components'
 import { back, go, todayISO, toast, useData } from '../hooks'
 import { exerciseMeta, formatShortDate } from '../workout'
 import { VolumeOutlook, WeekdayPicker } from './shared'
@@ -76,6 +77,35 @@ export function SettingsScreen() {
     } catch (e) {
       if ((e as Error).name !== 'AbortError') toast('書き出せませんでした')
     }
+  }
+
+  const mediaUrls = allMediaUrls(exercises)
+  const [saving, setSaving] = useState<{ done: number; total: number } | undefined>()
+  /** 画像を4本ずつ取りに行き、Service Worker と同じキャッシュに入れる */
+  const saveMedia = async () => {
+    if (!('caches' in window)) return toast('この端末では保存できません')
+    const cache = await caches.open(MEDIA_CACHE)
+    let done = 0
+    let failed = 0
+    setSaving({ done, total: mediaUrls.length })
+    const queue = [...mediaUrls]
+    const worker = async () => {
+      for (let url = queue.shift(); url; url = queue.shift()) {
+        try {
+          if (!(await cache.match(url))) {
+            const res = await fetch(url, { mode: 'cors' })
+            if (res.ok) await cache.put(url, res)
+            else failed++
+          }
+        } catch {
+          failed++
+        }
+        setSaving({ done: ++done, total: mediaUrls.length })
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()])
+    setSaving(undefined)
+    toast(failed ? `${mediaUrls.length - failed}枚を保存しました（${failed}枚は失敗）` : `${mediaUrls.length}枚を保存しました`)
   }
 
   const doImport = async (input: HTMLInputElement) => {
@@ -246,6 +276,17 @@ export function SettingsScreen() {
           記録はこのiPhoneの中だけに保存されます。ホーム画面に追加して使い、ときどきJSONで書き出しておくと安心です
         </p>
       </section>
+
+      <section class="section stack-8">
+        <h2>種目の動きの画像</h2>
+        <p class="meta">
+          画像は一度表示すると端末に保存され、次からは電波がなくても見られます。ジムで使う前に、まとめて保存しておくこともできます（約{Math.round((mediaUrls.length * 80) / 1000)}MB）
+        </p>
+        <button class="btn block" disabled={saving !== undefined} onClick={saveMedia}>
+          <Download {...ICON} />
+          {saving ? `保存中 ${saving.done}/${saving.total}` : `動きの画像をまとめて保存（${mediaUrls.length}枚）`}
+        </button>
+      </section>
     </div>
   )
 }
@@ -369,6 +410,8 @@ export function ExerciseEdit({ id }: { id?: string }) {
   const saveAll = async () => {
     const clean: Exercise = { ...ex, name: ex.name.trim() }
     if (!clean.increment) delete clean.increment
+    if (clean.mediaUrl && isHttpUrl(clean.mediaUrl)) clean.mediaUrl = clean.mediaUrl.trim()
+    else delete clean.mediaUrl
     await db.exercises.put(clean)
     const exclusions: Exclusion[] = settings.exclusions.filter((x) => !(x.type === 'exercise' && x.target === ex.id))
     if (exMode !== 'none') exclusions.push({ target: ex.id, type: 'exercise', ...(exMode === 'until' ? { until } : {}) })
@@ -525,6 +568,26 @@ export function ExerciseEdit({ id }: { id?: string }) {
             onChange={setExMode}
           />
           {exMode === 'until' && <input type="date" class="input" value={until} min={today} onInput={(e) => setUntil((e.target as HTMLInputElement).value)} />}
+        </div>
+
+        <div class="field">
+          <label for="exmedia">動きの画像・GIFのURL（任意）</label>
+          {(() => {
+            const media = mediaFor(ex)
+            return media ? <ExerciseMedia media={media} name={ex.name || '種目'} /> : null
+          })()}
+          <input
+            id="exmedia"
+            class="input"
+            inputMode="url"
+            placeholder="https://…/squat.gif"
+            value={ex.mediaUrl ?? ''}
+            onInput={(e) => set({ mediaUrl: (e.target as HTMLInputElement).value })}
+          />
+          <p class="meta">
+            空欄なら組み込みの画像（開始・終了の2枚を交互に表示）を使います。URLを入れると、その画像やGIFを優先します
+            {ex.mediaUrl && !isHttpUrl(ex.mediaUrl) ? '。https:// から始まるURLを入れてください' : ''}
+          </p>
         </div>
 
         <div class="field">
