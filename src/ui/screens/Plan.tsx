@@ -5,6 +5,7 @@ import { regeneratePlan, savePlan } from '../../db/db'
 import { estimateMinutes, makeItem, swapCandidates, volumeWarnings, weeklyTally } from '../../logic/generator'
 import type { Muscle, PlanItem } from '../../logic/types'
 import { ICON, Sheet, Stepper } from '../components'
+import { Motion } from '../Motion'
 import { todayISO, toast, useData } from '../hooks'
 import { restLabel } from '../workout'
 import { ExercisePicker } from './shared'
@@ -134,6 +135,7 @@ export function PlanScreen() {
       <Sheet open={!!sel && mode === 'actions'} onClose={close} title={selEx?.name}>
         {sel && selected && (
           <div class="stack-12">
+            {selEx && <Motion ex={selEx} />}
             <div class="field">
               <span class="label">セット数</span>
               <Stepper

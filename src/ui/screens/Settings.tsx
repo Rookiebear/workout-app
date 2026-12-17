@@ -13,12 +13,13 @@ import {
   WEEKDAY_LABEL,
   WEEKDAY_ORDER,
 } from '../../config/defaults'
-import { db, exportAll, importAll, regeneratePlan, updateSettings } from '../../db/db'
+import { MEDIA_MAX_BYTES, db, exportAll, importAll, regeneratePlan, removeUserMedia, saveUserMedia, updateSettings } from '../../db/db'
 import { isActiveExclusion, isMachine, unavailableReason } from '../../logic/availability'
 import { backupFileName, BackupError, parseBackup } from '../../logic/backup'
 import type { EquipmentId, Exclusion, Exercise, Joint, Mode, ModeParams, Muscle, Pattern, Settings } from '../../logic/types'
 import { ICON, Segmented, Stepper, Switch } from '../components'
-import { back, go, todayISO, toast, useData } from '../hooks'
+import { Motion } from '../Motion'
+import { back, go, todayISO, toast, useData, useLive } from '../hooks'
 import { exerciseMeta, formatShortDate } from '../workout'
 import { WeekdayPicker } from './shared'
 
@@ -511,6 +512,8 @@ export function ExerciseEdit({ id }: { id?: string }) {
           {exMode === 'until' && <input type="date" class="input" value={until} min={today} onInput={(e) => setUntil((e.target as HTMLInputElement).value)} />}
         </div>
 
+        {existing && <MediaField ex={existing} />}
+
         <div class="field">
           <span class="label">最初の重量（分かる場合）</span>
           <div class="grid-2">
@@ -678,5 +681,40 @@ export function ModeParamsEdit() {
         </button>
       </section>
     </SubPage>
+  )
+}
+
+/** 動きの画像：同梱の画像の確認と、自分で撮った・用意したGIF・画像・動画の追加 */
+function MediaField({ ex }: { ex: Exercise }) {
+  const own = useLive(() => db.media.get(ex.id), [ex.id])
+  const input = useRef<HTMLInputElement>(null)
+  const pick = async (el: HTMLInputElement) => {
+    const f = el.files?.[0]
+    el.value = ''
+    if (!f) return
+    if (!/^(image|video)\//.test(f.type)) return toast('画像か動画を選んでください')
+    if (f.size > MEDIA_MAX_BYTES) return toast(`${Math.round(MEDIA_MAX_BYTES / 1024 / 1024)}MB以下のファイルにしてください`)
+    await saveUserMedia(ex.id, f)
+    toast('動きの画像を追加しました')
+  }
+  return (
+    <div class="field">
+      <span class="label">動きの画像</span>
+      <Motion ex={ex} />
+      <div class="grid-2">
+        <button type="button" class="btn" onClick={() => input.current?.click()}>
+          {own ? '差し替える' : 'GIF・動画を追加'}
+        </button>
+        {own ? (
+          <button type="button" class="btn danger" onClick={() => removeUserMedia(ex.id).then(() => toast('追加した画像を外しました'))}>
+            追加分を外す
+          </button>
+        ) : (
+          <span />
+        )}
+      </div>
+      <input ref={input} type="file" accept="image/*,video/*" hidden onChange={(e) => pick(e.target as HTMLInputElement)} />
+      <p class="meta">追加したものは端末内に保存され、同梱の画像より優先して表示します。JSONの書き出しにも含まれます</p>
+    </div>
   )
 }

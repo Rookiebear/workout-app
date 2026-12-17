@@ -48,6 +48,17 @@ export interface Exercise {
   increment?: number
   /** true for entries that came from data/exercises.json */
   builtin?: boolean
+  /** 同梱の動きの画像（free-exercise-db の種目ID）。public/media/<id>/0.jpg・1.jpg */
+  media?: string
+}
+
+/** 自分で追加した動きのGIF・画像・動画。端末内に保存する */
+export interface UserMedia {
+  exerciseId: string
+  blob: Blob
+  type: string
+  name: string
+  addedAt: number
 }
 
 export interface ModeParams {

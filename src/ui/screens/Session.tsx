@@ -11,6 +11,7 @@ import { Check, ICON, PlateStack, RepLadder, Sheet, Stepper } from '../component
 import { go, toast, useData, useNow } from '../hooks'
 import { cancelChime, chimeNow, isChimeScheduled, scheduleChime, unlockAudio } from '../sound'
 import { adjustLabel, entryForExercise, formatReps, formatSets, formatShortDate, isSmith, prescribe, weightUnit, type Prescription } from '../workout'
+import { Motion } from '../Motion'
 import { PainSheet } from './Pain'
 import { ExercisePicker, FavoriteButton } from './shared'
 
@@ -207,6 +208,7 @@ function EntryView(props: {
   const p = useMemo(() => prescribe(data, entry, session.id), [data, entry.exerciseId, entry.repMin, entry.repMax, entry.plannedSets])
   const [editing, setEditing] = useState<number | undefined>()
   const [draft, setDraft] = useState<SetRecord | undefined>()
+  const [showMotion, setShowMotion] = useState(() => readPref('showMotion'))
   if (!p) return <p class="empty">種目が見つかりません</p>
   const { ex, rule, suggestion: s, history } = p
   const rows = plannedRows(entry, p)
@@ -264,6 +266,19 @@ function EntryView(props: {
           </button>
         </div>
       </div>
+
+      <button
+        class="btn quiet small"
+        style={{ marginLeft: '-12px' }}
+        aria-expanded={showMotion}
+        onClick={() => {
+          setShowMotion(!showMotion)
+          writePref('showMotion', !showMotion)
+        }}
+      >
+        {showMotion ? '動きを隠す' : '動きを見る'}
+      </button>
+      {showMotion && <Motion ex={ex} />}
 
       <section class="lift" style={{ marginTop: '16px' }}>
         <div class="between">
@@ -637,4 +652,21 @@ function FinishSheet(props: { open: boolean; onClose: () => void; session: Sessi
       </div>
     </Sheet>
   )
+}
+
+/** 端末ごとの表示の好み。保存できない環境では既定値のまま */
+function readPref(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writePref(key: string, on: boolean) {
+  try {
+    localStorage.setItem(key, on ? '1' : '0')
+  } catch {
+    /* 保存できなくても表示は変わる */
+  }
 }
