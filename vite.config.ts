@@ -33,18 +33,6 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,json,webmanifest}'],
         navigateFallback: `${base}index.html`,
-        // 種目の動きの画像は、一度表示したら端末に残す（設定画面のまとめて保存と同じキャッシュ）
-        runtimeCaching: [
-          {
-            urlPattern: ({ request, url }) => request.destination === 'image' && url.origin !== self.location.origin,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'exercise-media',
-              expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
       },
     }),
   ],

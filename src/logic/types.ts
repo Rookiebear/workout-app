@@ -48,8 +48,6 @@ export interface Exercise {
   increment?: number
   /** true for entries that came from data/exercises.json */
   builtin?: boolean
-  /** 動きの画像・GIFのURL（任意）。組み込みの画像より優先する */
-  mediaUrl?: string
 }
 
 export interface ModeParams {
