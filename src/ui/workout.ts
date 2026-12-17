@@ -49,6 +49,7 @@ export function entryFromItem(item: PreparedItem, isProbe: boolean): SessionEntr
     warmupSets: isProbe ? 0 : item.warmupSets,
     isProbe: isProbe || undefined,
     adjust: item.adjust.length ? item.adjust : undefined,
+    supersetWith: item.supersetWith,
     sets: [],
   }
 }
@@ -138,4 +139,14 @@ export function weightUnit(ex: Exercise): string {
 
 export function isSmith(ex: Exercise) {
   return ex.equipment.includes('smith')
+}
+
+/** 種目を差し替えたとき、スーパーセットの相手を新しい種目に付け替える */
+export function replaceEntry(entries: SessionEntry[], index: number, next: SessionEntry): SessionEntry[] {
+  const old = entries[index]
+  return entries.map((e, i) => {
+    if (i === index) return old.supersetWith ? { ...next, supersetWith: old.supersetWith } : next
+    if (old.supersetWith && e.exerciseId === old.supersetWith && e.supersetWith === old.exerciseId) return { ...e, supersetWith: next.exerciseId }
+    return e
+  })
 }

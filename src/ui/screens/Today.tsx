@@ -399,6 +399,7 @@ function ExerciseRow({ data, item }: { data: AppData; item: PreparedItem }) {
       <span class="info" style={{ justifyContent: 'flex-end' }}>
         {note && <span class={s.stalled ? 'neg' : 'accent-ink'}>{note}</span>}
       </span>
+      {item.supersetWith && <span class="wide adjust-line">スーパーセット：{data.exMap.get(item.supersetWith)?.name}と交互</span>}
       {item.adjust.length > 0 && <span class="wide adjust-line">{adjustLabel(item.adjust)}</span>}
     </div>
   )

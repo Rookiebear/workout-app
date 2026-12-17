@@ -103,6 +103,8 @@ export interface Settings {
   returnDecision?: { gapStart: string; use: boolean }
   /** 痛みの確認をした日 */
   painCheckedOn?: string
+  /** 単関節種目を2つずつスーパーセットにする。未設定は true */
+  useSupersets?: boolean
 }
 
 export type AdjustKind = 'return' | 'pain' | 'release' | 'deload'
@@ -129,6 +131,8 @@ export interface PlanItem {
   repMax: number
   targetRir: [number, number]
   restSec: number
+  /** スーパーセットの相手の種目ID */
+  supersetWith?: string
 }
 
 export interface PlanDay {
@@ -167,6 +171,8 @@ export interface SessionEntry {
   warmupSets: number
   isProbe?: boolean
   adjust?: Adjust[]
+  /** スーパーセットの相手の種目ID */
+  supersetWith?: string
   sets: SetRecord[]
 }
 

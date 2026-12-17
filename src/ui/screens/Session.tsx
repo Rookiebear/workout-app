@@ -3,14 +3,15 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { RIR_CHOICES, TIME } from '../../config/defaults'
 import { db, savePlan } from '../../db/db'
 import { activePains, adjustRir, painAction } from '../../logic/adjust'
+import { nextAfterRecord } from '../../logic/superset'
 import { swapCandidates, makeItem } from '../../logic/generator'
 import { STALLED_TEXT, suggestionText, working } from '../../logic/progression'
 import type { Adjust, Exercise, Pain, Session, SessionEntry, SetRecord } from '../../logic/types'
 import { formatKg, isFixedLoad, roundWeight, stepDown, stepUp, type WeightRule } from '../../logic/weights'
 import { Check, ICON, PlateStack, RepLadder, Sheet, Stepper } from '../components'
-import { go, toast, useData, useNow } from '../hooks'
+import { go, toast, useData, useNow, useWakeLock } from '../hooks'
 import { cancelChime, chimeNow, isChimeScheduled, scheduleChime, unlockAudio } from '../sound'
-import { adjustLabel, entryForExercise, formatReps, formatSets, formatShortDate, isSmith, prescribe, weightUnit, type Prescription } from '../workout'
+import { adjustLabel, entryForExercise, replaceEntry, formatReps, formatSets, formatShortDate, isSmith, prescribe, weightUnit, type Prescription } from '../workout'
 import { PainSheet } from './Pain'
 import { ExercisePicker, FavoriteButton } from './shared'
 
@@ -41,6 +42,8 @@ export function SessionScreen() {
   const data = useData()
   const session = data.sessions.find((s) => s.status === 'active')
   const [idx, setIdx] = useState<number | undefined>(undefined)
+  // セッション中は画面を消さない
+  useWakeLock(!!session)
   const [sheet, setSheet] = useState<'swap' | 'list' | 'add' | 'finish' | 'pain' | undefined>()
   /** セッション中に「痛む」で記録した痛み。差し替え候補をこれで絞る */
   const [newPain, setNewPain] = useState<Pain | undefined>()
@@ -104,7 +107,15 @@ export function SessionScreen() {
           entry={entry}
           index={current}
           onUpdate={updateEntry}
-          onNext={() => (current + 1 < session.entries.length ? show(current + 1) : setSheet('finish'))}
+          onNext={() => {
+            // 終わったスーパーセットの相手は飛ばす
+            let next = current + 1
+            const done = (e: SessionEntry) => working(e.sets).length >= e.plannedSets
+            while (next < session.entries.length && session.entries[next].exerciseId === entry.supersetWith && done(session.entries[next])) next++
+            if (next < session.entries.length) show(next)
+            else setSheet('finish')
+          }}
+          onGoTo={show}
           onSwap={() => {
             setNewPain(undefined)
             setSheet('swap')
@@ -199,6 +210,7 @@ function EntryView(props: {
   index: number
   onUpdate: (patch: Partial<SessionEntry>, extra?: Partial<Session>) => Promise<unknown>
   onNext: () => void
+  onGoTo: (index: number) => void
   onSwap: () => void
   onPain: () => void
 }) {
@@ -231,10 +243,21 @@ function EntryView(props: {
 
   const record = async (set: SetRecord) => {
     unlockAudio()
-    const duration = set.isWarmup ? TIME.warmupSetRestSec : entry.restSec
     const startAt = Date.now()
-    scheduleChime(startAt + duration * 1000)
-    await props.onUpdate({ sets: [...entry.sets, { ...set, doneAt: startAt }] }, { rest: { startAt, durationSec: duration } })
+    const sets = [...entry.sets, { ...set, doneAt: startAt }]
+    // スーパーセットは、相手のセットが残っていれば休憩せずに相手へ移る
+    const step = !set.isWarmup && entry.supersetWith
+      ? nextAfterRecord(session.entries.map((e, i) => (i === props.index ? { ...e, sets } : e)), props.index)
+      : { rest: true }
+    if (step.rest) {
+      const duration = set.isWarmup ? TIME.warmupSetRestSec : entry.restSec
+      scheduleChime(startAt + duration * 1000)
+      await props.onUpdate({ sets }, { rest: { startAt, durationSec: duration } })
+    } else {
+      cancelChime()
+      await props.onUpdate({ sets }, { rest: undefined })
+    }
+    if (step.goTo !== undefined && step.goTo !== props.index) props.onGoTo(step.goTo)
   }
 
   const replaceSet = (i: number, set: SetRecord | null) => {
@@ -253,6 +276,11 @@ function EntryView(props: {
             {props.index + 1}/{session.entries.length} · {entry.role === 'main' ? 'メイン' : '補助'} · {entry.repMin}–{entry.repMax}回 · RIR {entry.targetRir[0]}–{entry.targetRir[1]}
           </p>
           <h1 style={{ fontSize: '24px', lineHeight: '30px', marginTop: '2px' }}>{ex.name}</h1>
+          {entry.supersetWith && (
+            <p class="meta" style={{ marginTop: '2px' }}>
+              スーパーセット（{data.exMap.get(entry.supersetWith)?.name ?? entry.supersetWith}と交互）
+            </p>
+          )}
         </div>
         <div class="hstack" style={{ gap: 0, marginRight: '-8px' }}>
           <button class="btn quiet small" onClick={props.onPain}>
@@ -534,8 +562,7 @@ function SwapSheet(props: { open: boolean; onClose: () => void; session: Session
 
   const pick = async (next: Exercise) => {
     if (props.entry.sets.length && !confirm('記録済みのセットは消えます。差し替えますか')) return
-    const entries = props.session.entries.slice()
-    entries[props.index] = entryForExercise(next, data, today)
+    const entries = replaceEntry(props.session.entries, props.index, entryForExercise(next, data, today))
     await save({ ...props.session, entries })
     const plan = data.plan
     const dayIndex = props.session.planDayIndex
