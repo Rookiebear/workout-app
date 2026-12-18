@@ -3,8 +3,10 @@ import { useState } from 'preact/hooks'
 import { DEFAULT_DAY_BUDGET, MODE_LABEL, MUSCLES, SPLIT_SUMMARY, WEEKDAY_LABEL } from '../../config/defaults'
 import { regeneratePlan, savePlan } from '../../db/db'
 import { estimateMinutes, makeItem, swapCandidates, volumeWarnings, weeklyTally } from '../../logic/generator'
+import { cleanPairs, pairSupersets } from '../../logic/superset'
 import type { Muscle, PlanItem } from '../../logic/types'
 import { ICON, Sheet, Stepper } from '../components'
+import { Motion } from '../Motion'
 import { todayISO, toast, useData } from '../hooks'
 import { restLabel } from '../workout'
 import { ExercisePicker } from './shared'
@@ -34,8 +36,13 @@ export function PlanScreen() {
   const muscles = MUSCLES.filter((m) => m.id !== 'abs' || settings.includeAbs)
   const scaleMax = Math.max(max + 4, ...[...tally.values()])
 
-  const updateDay = (dayIndex: number, items: PlanItem[]) =>
-    savePlan({ ...plan, days: plan.days.map((d, i) => (i === dayIndex ? { ...d, items } : d)) })
+  // 手で変えたあとも、スーパーセットの組み合わせを保つ
+  const updateDay = (dayIndex: number, items: PlanItem[]) => {
+    const fixed = settings.useSupersets !== false ? pairSupersets(items, exMap) : cleanPairs(items)
+    return savePlan({ ...plan, days: plan.days.map((d, i) => (i === dayIndex ? { ...d, items: fixed } : d)) })
+  }
+  const budgetOf = (weekday: number) => settings.dayBudgets[weekday] ?? DEFAULT_DAY_BUDGET
+  const overDays = plan.days.filter((d) => estimateMinutes(d.items) > budgetOf(d.weekday))
 
   const sel = selected && plan.days[selected.day]?.items[selected.item]
   const selEx = sel && exMap.get(sel.exerciseId)
@@ -50,6 +57,26 @@ export function PlanScreen() {
         {MODE_LABEL[plan.mode]} · 週{plan.days.length}日 · {SPLIT_SUMMARY[plan.days.length]}
       </p>
       <h1 style={{ marginTop: '2px' }}>週のメニュー</h1>
+
+      {overDays.length > 0 && (
+        <div class="banner" style={{ marginTop: '16px', alignItems: 'flex-start', flexDirection: 'column' }}>
+          <div>
+            <h3>持ち時間を超える日があります</h3>
+            <p class="meta">
+              {overDays.map((d) => `${WEEKDAY_LABEL[d.weekday]}曜 約${estimateMinutes(d.items)}分 / ${budgetOf(d.weekday)}分`).join('、')}。作り直すと持ち時間に収めます
+            </p>
+          </div>
+          <button
+            class="btn primary small"
+            onClick={async () => {
+              await regeneratePlan(todayISO())
+              toast('持ち時間に合わせて作り直しました')
+            }}
+          >
+            作り直す
+          </button>
+        </div>
+      )}
 
       <section class="section">
         <div class="section-head">
@@ -103,6 +130,7 @@ export function PlanScreen() {
                     <span class="sub num">
                       {it.sets}セット × {it.repMin}–{it.repMax}回 · 休憩{restLabel(it.restSec)}
                       {it.warmupSets ? ` · W${it.warmupSets}` : ''}
+                      {it.supersetWith ? ` · ${exMap.get(it.supersetWith)?.name ?? ''}と交互` : ''}
                     </span>
                   </span>
                   <ChevronRight {...ICON} class="chev" />
@@ -134,6 +162,7 @@ export function PlanScreen() {
       <Sheet open={!!sel && mode === 'actions'} onClose={close} title={selEx?.name}>
         {sel && selected && (
           <div class="stack-12">
+            {selEx && <Motion ex={selEx} />}
             <div class="field">
               <span class="label">セット数</span>
               <Stepper

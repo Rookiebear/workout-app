@@ -48,6 +48,17 @@ export interface Exercise {
   increment?: number
   /** true for entries that came from data/exercises.json */
   builtin?: boolean
+  /** 同梱の動きの画像（free-exercise-db の種目ID）。public/media/<id>/0.jpg・1.jpg */
+  media?: string
+}
+
+/** 自分で追加した動きのGIF・画像・動画。端末内に保存する */
+export interface UserMedia {
+  exerciseId: string
+  blob: Blob
+  type: string
+  name: string
+  addedAt: number
 }
 
 export interface ModeParams {
@@ -103,6 +114,8 @@ export interface Settings {
   returnDecision?: { gapStart: string; use: boolean }
   /** 痛みの確認をした日 */
   painCheckedOn?: string
+  /** 単関節種目を2つずつスーパーセットにする。未設定は true */
+  useSupersets?: boolean
 }
 
 export type AdjustKind = 'return' | 'pain' | 'release' | 'deload'
@@ -129,6 +142,8 @@ export interface PlanItem {
   repMax: number
   targetRir: [number, number]
   restSec: number
+  /** スーパーセットの相手の種目ID */
+  supersetWith?: string
 }
 
 export interface PlanDay {
@@ -167,6 +182,8 @@ export interface SessionEntry {
   warmupSets: number
   isProbe?: boolean
   adjust?: Adjust[]
+  /** スーパーセットの相手の種目ID */
+  supersetWith?: string
   sets: SetRecord[]
 }
 

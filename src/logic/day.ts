@@ -14,6 +14,7 @@ import {
 } from './adjust'
 import { isAvailable } from './availability'
 import { trimToBudget, type Cut } from './budget'
+import { pairSupersets, unpair } from './superset'
 import { makeItem } from './generator'
 import { doneDates, historyFor, suggestNext, warmupLadder, type HistoryEntry, type Suggestion } from './progression'
 import type { Adjust, Exercise, Joint, Pain, PlanItem, Session, SetRecord, Settings } from './types'
@@ -99,7 +100,7 @@ export function prepareDay(items: PlanItem[], ctx: DayContext, budgetMin?: numbe
       if (to) {
         replaced.push({ from: ex.id, to: to.id, joint: pa.joint })
         inDay.add(to.id)
-        item = { ...makeItem(to, ctx.settings.mode, params), sets: item.sets }
+        item = { ...makeItem(to, ctx.settings.mode, params), sets: item.sets, supersetWith: item.supersetWith }
         ex = to
       } else painAdj = pa.fallback
     }
@@ -109,9 +110,18 @@ export function prepareDay(items: PlanItem[], ctx: DayContext, budgetMin?: numbe
 
   let trimmed: Cut[] = []
   let over = false
-  let final = out
+  // 置換・除外で相手を失ったペアを解除し、組めるものは組み直す（置換した種目は相手の関係を引き継ぐ）
+  const supersets = ctx.settings.useSupersets !== false
+  const fixPairs = (items: PreparedItem[]) => {
+    const renamed = items.map((it) => {
+      const r = replaced.find((x) => x.from === it.supersetWith)
+      return r ? { ...it, supersetWith: r.to } : it
+    })
+    return supersets ? pairSupersets(renamed, ctx.exMap) : unpair(renamed)
+  }
+  let final = fixPairs(out)
   if (budgetMin !== undefined) {
-    const r = trimToBudget(out, budgetMin, ctx.exMap)
+    const r = trimToBudget(final, budgetMin, ctx.exMap, { supersets })
     final = r.items as PreparedItem[]
     trimmed = r.cuts
     over = r.over

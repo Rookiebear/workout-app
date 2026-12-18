@@ -1,8 +1,9 @@
 import { Search, Star } from 'lucide-preact'
 import { useMemo, useState } from 'preact/hooks'
-import { WEEKDAY_LABEL, WEEKDAY_ORDER } from '../../config/defaults'
+import { MUSCLES, WEEKDAY_LABEL, WEEKDAY_ORDER } from '../../config/defaults'
 import { updateSettings } from '../../db/db'
 import { isAvailable } from '../../logic/availability'
+import type { VolumeWarning } from '../../logic/generator'
 import type { Exercise } from '../../logic/types'
 import { ICON } from '../components'
 import { todayISO, useData } from '../hooks'
@@ -85,5 +86,21 @@ export function ExercisePicker(props: { candidates?: Exercise[]; onPick: (ex: Ex
         ))}
       </div>
     </div>
+  )
+}
+
+/** 週セット数の見通し：下限に届かない部位とその値 */
+export function VolumeOutlook(props: { warnings: VolumeWarning[]; min: number }) {
+  const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1))
+  if (props.warnings.length === 0) {
+    return <p class="meta">この持ち時間で、すべての部位が週{props.min}セット以上になります</p>
+  }
+  return (
+    <p class="meta">
+      この持ち時間だと、週{props.min}セットに届かない部位があります：
+      <span class="neg num">
+        {props.warnings.map((w) => `${MUSCLES.find((m) => m.id === w.muscle)?.short ?? w.muscle} ${fmt(w.sets)}`).join('、')}
+      </span>
+    </p>
   )
 }

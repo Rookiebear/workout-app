@@ -12,6 +12,7 @@ import { activePains, painAction } from './adjust'
 import { isAvailable, primaryMuscles } from './availability'
 import { estimateSeconds, redistribute, trimToBudget, type Moved, type Cut } from './budget'
 import { weekStartOf } from './dates'
+import { pairSupersets, unpair } from './superset'
 import type { Exercise, Mode, ModeParams, Muscle, Pain, Plan, PlanDay, PlanItem, Role, Settings, SplitKey } from './types'
 
 export function roleFor(ex: Exercise, mode: Mode): Role {
@@ -184,14 +185,21 @@ export function generatePlanDetailed({ exercises, settings, today, previous, pai
 
   // 手順6：持ち時間を超える日は削り、削った分は余裕のある日に回す
   const budgets = days.map((d) => settings.dayBudgets[d.weekday] ?? DEFAULT_DAY_BUDGET)
-  const trims = days.map((d, i) => trimToBudget(d.items, budgets[i], exMap))
+  // スーパーセットは削る前に組む（ペアは時間が短く見積もられ、単関節種目が残りやすい）
+  const supersets = settings.useSupersets !== false
+  const arrange = (items: PlanItem[]) => {
+    const sorted = sortItems(items, exMap)
+    return supersets ? pairSupersets(sorted, exMap) : unpair(sorted)
+  }
+  days.forEach((d) => (d.items = arrange(d.items)))
+  const trims = days.map((d, i) => trimToBudget(d.items, budgets[i], exMap, { supersets }))
   const bdays = days.map((d, i) => ({
     items: trims[i].items,
     budgetMin: budgets[i],
     muscles: dayMuscles(d.splitKey, settings.includeAbs),
   }))
   const moved = redistribute(bdays, trims.map((t) => t.cuts), exMap)
-  days.forEach((d, i) => (d.items = sortItems(bdays[i].items, exMap)))
+  days.forEach((d, i) => (d.items = arrange(bdays[i].items)))
   const over = days.map((d, i) => (estimateSeconds(d.items) > budgets[i] * 60 ? i : -1)).filter((i) => i >= 0)
 
   return {

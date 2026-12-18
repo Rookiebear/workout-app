@@ -1,9 +1,9 @@
 import Dexie, { type Table } from 'dexie'
 import exercisesJson from '../../data/exercises.json'
 import { defaultSettings } from '../config/defaults'
-import { makeBackup, type BackupData } from '../logic/backup'
+import { makeBackup, type BackupData, type BackupMedia } from '../logic/backup'
 import { generatePlan } from '../logic/generator'
-import type { BodyMetric, Exercise, Pain, Plan, Session, Settings } from '../logic/types'
+import type { BodyMetric, Exercise, Pain, Plan, Session, Settings, UserMedia } from '../logic/types'
 
 class WorkoutDB extends Dexie {
   settings!: Table<Settings, string>
@@ -12,6 +12,7 @@ class WorkoutDB extends Dexie {
   sessions!: Table<Session, number>
   pains!: Table<Pain, number>
   bodyMetrics!: Table<BodyMetric, number>
+  media!: Table<UserMedia, string>
 
   constructor() {
     super('workout-app')
@@ -23,6 +24,8 @@ class WorkoutDB extends Dexie {
       pains: '++id, joint, startDate',
       bodyMetrics: '++id, date',
     })
+    // 自分で追加した動きのGIF・画像・動画（種目ごとに1つ）
+    this.version(2).stores({ media: 'exerciseId' })
   }
 }
 
@@ -37,6 +40,12 @@ export async function ensureSeeded(): Promise<void> {
     const have = new Set(await db.exercises.toCollection().primaryKeys())
     const missing = builtins.filter((e) => !have.has(e.id))
     if (missing.length) await db.exercises.bulkAdd(missing)
+    // 前の版で取り込んだ組み込み種目に、同梱画像の指定だけを足す（ほかの編集は残す）
+    for (const b of builtins) {
+      if (!b.media || !have.has(b.id)) continue
+      const cur = await db.exercises.get(b.id)
+      if (cur && cur.builtin && !cur.media) await db.exercises.update(b.id, { media: b.media })
+    }
   })
   // Ask the browser not to evict our data (Safari may clear unused sites)
   navigator.storage?.persist?.().catch(() => undefined)
@@ -86,13 +95,16 @@ export async function exportAll(nowIso: string): Promise<string> {
     sessions: await db.sessions.toArray(),
     pains: await db.pains.toArray(),
     bodyMetrics: await db.bodyMetrics.toArray(),
+    media: await Promise.all((await db.media.toArray()).map(mediaToBackup)),
   }
   return JSON.stringify(makeBackup(data, nowIso), null, 2)
 }
 
 export async function importAll(data: BackupData): Promise<void> {
-  await db.transaction('rw', [db.settings, db.exercises, db.plans, db.sessions, db.pains, db.bodyMetrics], async () => {
-    await Promise.all([db.settings, db.exercises, db.plans, db.sessions, db.pains, db.bodyMetrics].map((t) => t.clear()))
+  const media = (data.media ?? []).map(mediaFromBackup)
+  await db.transaction('rw', [db.settings, db.exercises, db.plans, db.sessions, db.pains, db.bodyMetrics, db.media], async () => {
+    await Promise.all([db.settings, db.exercises, db.plans, db.sessions, db.pains, db.bodyMetrics, db.media].map((t) => t.clear()))
+    await db.media.bulkPut(media)
     await db.settings.bulkPut(data.settings.length ? data.settings : [defaultSettings()])
     await db.exercises.bulkPut(data.exercises)
     await db.plans.bulkPut(data.plans)
@@ -101,4 +113,31 @@ export async function importAll(data: BackupData): Promise<void> {
     await db.bodyMetrics.bulkPut(data.bodyMetrics)
   })
   await ensureSeeded()
+}
+
+// ── 自分で追加した動きのメディア ─────────────────────────
+
+/** 1種目あたりの上限。大きな動画で端末の保存容量を使い切らないように */
+export const MEDIA_MAX_BYTES = 20 * 1024 * 1024
+
+export async function saveUserMedia(exerciseId: string, file: File): Promise<void> {
+  await db.media.put({ exerciseId, blob: file, type: file.type, name: file.name, addedAt: Date.now() })
+}
+
+export async function removeUserMedia(exerciseId: string): Promise<void> {
+  await db.media.delete(exerciseId)
+}
+
+async function mediaToBackup(m: UserMedia): Promise<BackupMedia> {
+  const buf = new Uint8Array(await m.blob.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+  return { exerciseId: m.exerciseId, type: m.type, name: m.name, addedAt: m.addedAt, data: btoa(bin) }
+}
+
+function mediaFromBackup(m: BackupMedia): UserMedia {
+  const bin = atob(m.data)
+  const buf = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i)
+  return { exerciseId: m.exerciseId, type: m.type, name: m.name, addedAt: m.addedAt, blob: new Blob([buf], { type: m.type }) }
 }

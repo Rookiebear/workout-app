@@ -1,6 +1,15 @@
 import { SCHEMA_VERSION, defaultSettings } from '../config/defaults'
 import type { BodyMetric, Exercise, Pain, Plan, Session, Settings } from './types'
 
+/** 自分で追加したメディア。中身は base64 */
+export interface BackupMedia {
+  exerciseId: string
+  type: string
+  name: string
+  addedAt: number
+  data: string
+}
+
 export interface BackupData {
   settings: Settings[]
   exercises: Exercise[]
@@ -8,6 +17,8 @@ export interface BackupData {
   sessions: Session[]
   pains: Pain[]
   bodyMetrics: BodyMetric[]
+  /** 古いバックアップには無い */
+  media?: BackupMedia[]
 }
 
 export interface BackupFile {
@@ -60,5 +71,6 @@ export function parseBackup(text: string): BackupData {
     sessions: arr(d.sessions),
     pains: arr(d.pains),
     bodyMetrics: arr(d.bodyMetrics),
+    media: arr(d.media).filter((m) => typeof m?.exerciseId === 'string' && typeof m?.data === 'string'),
   }
 }
